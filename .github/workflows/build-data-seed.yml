@@ -18,16 +18,29 @@ on:
         description: "CONFIG_XNU_OWNER_DATA_VOLUME_UUID"
         required: false
         default: "BB2462E2-040E-4F82-9C69-CACB7A872551"
+      runner:
+        description: "GitHub Actions macOS runner (Intel avoids ARM64 capacity queue)"
+        type: choice
+        options:
+          - macos-15-intel
+          - macos-26-intel
+          - macos-26
+        default: macos-15-intel
 
 permissions:
   contents: read
 
 jobs:
   data-seed:
-    runs-on: macos-26
-    timeout-minutes: 60
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
+    timeout-minutes: 90
 
     steps:
+      - name: Free disk space for macOS 27.3 OS image
+        run: |
+          df -h /
+          sudo rm -rf /Users/runner/Library/Android /usr/local/lib/android /Applications/Xcode_15*.app /Applications/Xcode_16.0*.app /Applications/Xcode_16.1*.app /Applications/Xcode_16.2*.app /Applications/Xcode_16.3*.app 2>/dev/null || true
+          df -h /
       - name: Check out the device repository
         uses: actions/checkout@v4
         with:
