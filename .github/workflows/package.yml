@@ -222,6 +222,7 @@ jobs:
       - name: package
         working-directory: device
         env:
+          UNIXNU_DEVICE: ${{ github.workspace }}/device
           UNIXNU_UNIQUE_CHIP_ID: ${{ env.RESOLVED_CHIP_SEED }}
           GITHUB_TOKEN: ${{ github.token }}
           OS_PROFILE: ${{ inputs.os }}
