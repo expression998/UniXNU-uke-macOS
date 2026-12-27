@@ -33,6 +33,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: package-${{ github.ref }}
@@ -209,22 +210,41 @@ jobs:
           fi
           echo "RESOLVED_CHIP_SEED=$seed" >> "$GITHUB_ENV"
 
+      - name: Download 130 GiB auto-login Data seed artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p data-seed
+          gh run download 52092594954 -n uke-macos-data-seed-130g -D data-seed
+          ls -lh data-seed/data.dbr
+
       - name: package
         working-directory: device
         env:
           UNIXNU_UNIQUE_CHIP_ID: ${{ env.RESOLVED_CHIP_SEED }}
           GITHUB_TOKEN: ${{ github.token }}
           OS_PROFILE: ${{ inputs.os }}
-        run: scripts/package.sh --os "$OS_PROFILE" --uefi ../uefi-uke --local-module sm7675=../UniXNU-sm7675-common
+        run: scripts/package.sh --os "$OS_PROFILE" --uefi ../uefi-uke --local-module sm7675=../UniXNU-sm7675-common --data-ramdisk ../data-seed/data.dbr
 
       - name: images
         uses: actions/upload-artifact@v4
         with:
           name: images-${{ inputs.os }}
-          retention-days: 1
+          retention-days: 7
           if-no-files-found: error
           path: |
             UniXNU/out/uke/*/*/boot/boot.img
             UniXNU/out/uke/*/*/payload/payload.img
             UniXNU/out/uke/*/*/kernel/kernel.macho
             UniXNU/out/uke/*/*/package.manifest.json
+            UniXNU/out/uke/*/*/tree/build/sheng-source-storage/root-policies.bin
+
+      - name: Upload failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: package-failure-logs-${{ github.run_number }}
+          retention-days: 3
+          if-no-files-found: ignore
+          path: |
+            UniXNU/out/uke/*/*/logs/**

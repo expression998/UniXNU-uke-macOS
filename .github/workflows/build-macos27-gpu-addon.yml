@@ -98,7 +98,7 @@ jobs:
           git -C drivers/NativeMetal checkout --detach FETCH_HEAD
           git -C drivers/NativeMetal rev-parse HEAD
 
-      - name: Install build dependencies (prebuilt conda-forge LLVM 23.1.7 + bison)
+      - name: Install build dependencies (prebuilt conda-forge llvm-objcopy 23.1.7 + brew bison bottle)
         run: |
           set -euxo pipefail
           ARCH=$(uname -m)
@@ -109,20 +109,23 @@ jobs:
             MM_SUBDIR="osx-64"
           fi
           curl -fsSL "https://micro.mamba.pm/api/micromamba/${MM_SUBDIR}/latest" | tar -xj -C "$HOME/.local" bin/micromamba
-          PKGS=(llvm-tools=23.1.7 bison)
-          command -v ninja >/dev/null 2>&1 || PKGS+=(ninja)
-          command -v pkg-config >/dev/null 2>&1 || PKGS+=(pkg-config)
-          "$HOME/.local/bin/micromamba" create -y -p "$HOME/tools" -c conda-forge "${PKGS[@]}"
-          echo "$HOME/tools/bin" >> "$GITHUB_PATH"
-          export PATH="$HOME/tools/bin:$PATH"
+          "$HOME/.local/bin/micromamba" create -y -p "$HOME/tools" -c conda-forge llvm-tools=23.1.7
+          # Expose only llvm-objcopy on PATH so conda libraries/tools do not shadow macOS/Meson tools
+          ln -sf "$HOME/tools/bin/llvm-objcopy" "$HOME/.local/bin/llvm-objcopy"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.local/bin:$PATH"
 
           if command -v brew >/dev/null 2>&1; then
+            brew install bison
+            BISON_BIN="$(brew --prefix bison)/bin"
+            echo "$BISON_BIN" >> "$GITHUB_PATH"
+            export PATH="$BISON_BIN:$PATH"
             BREW_LLVM="$(brew --prefix llvm)"
             mkdir -p "$(dirname "$BREW_LLVM")"
             [ -e "$BREW_LLVM" ] || ln -sfn "$HOME/tools" "$BREW_LLVM"
           fi
           mkdir -p UniXNU/.cache/mesa-tools/bin
-          ln -sf "$HOME/tools/bin/bison" UniXNU/.cache/mesa-tools/bin/bison
+          ln -sf "$(command -v bison)" UniXNU/.cache/mesa-tools/bin/bison
           llvm-objcopy --version
           UniXNU/.cache/mesa-tools/bin/bison --version | head -n 2
 
@@ -166,13 +169,19 @@ jobs:
         run: |
           set -euxo pipefail
           # Mesa's meson header probe misses dlfcn.h with the arm64e macos27 target; disk_cache.h needs it.
+          # Also stream meson setup live to stdout with a 300s timeout so any configure hang is immediately visible.
           python3 - <<'PY'
           from pathlib import Path
           p = Path('scripts/build-turnip-darwin.py')
           s = p.read_text()
           old = "'-fstack-protector-strong']"
           if old in s and '-DHAVE_DLFCN_H=1' not in s:
-              p.write_text(s.replace(old, "'-fstack-protector-strong', '-DHAVE_DLFCN_H=1', '-D_DARWIN_C_SOURCE=1']", 1))
+              s = s.replace(old, "'-fstack-protector-strong', '-DHAVE_DLFCN_H=1', '-D_DARWIN_C_SOURCE=1']", 1)
+          old_cfg = "    if subprocess.run([str(c) for c in command], env=env, stdout=stream, stderr=subprocess.STDOUT).returncode:"
+          new_cfg = "    print('Running meson setup:', ' '.join(map(str, command)), flush=True)\n    if subprocess.run([str(c) for c in command], env=env, timeout=300).returncode:"
+          assert old_cfg in s, 'meson setup anchor not found in build-turnip-darwin.py'
+          s = s.replace(old_cfg, new_cfg, 1)
+          p.write_text(s)
           PY
 
           PAGESIZE="${UNIXNU_PAGE_SIZE:-4096}"
