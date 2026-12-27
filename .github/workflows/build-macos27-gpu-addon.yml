@@ -98,35 +98,36 @@ jobs:
           git -C drivers/AdrenoMetal rev-parse HEAD
           git -C kits/AdrenoPM4 rev-parse HEAD
 
-      - name: Install build dependencies (prebuilt LLVM + bison/glslang/shaderc/spirv-tools)
+      - name: Install build dependencies (prebuilt conda-forge LLVM 23.1.7 + glslang/shaderc/spirv-tools/bison)
         run: |
           set -euxo pipefail
           ARCH=$(uname -m)
-          mkdir -p "$HOME/llvm"
+          mkdir -p "$HOME/.local/bin" "$HOME/tools"
           if [ "$ARCH" = "arm64" ]; then
-            LLVM_URL="https://github.com/llvm/llvm-project/releases/download/llvmorg-19.1.7/LLVM-19.1.7-macOS-ARM64.tar.xz"
+            MM_SUBDIR="osx-arm64"
           else
-            LLVM_URL="https://github.com/llvm/llvm-project/releases/download/llvmorg-19.1.7/LLVM-19.1.7-macOS-X64.tar.xz"
+            MM_SUBDIR="osx-64"
           fi
-          curl -fsSL "$LLVM_URL" | tar -xJ --strip-components=1 -C "$HOME/llvm"
-          LLVM_BIN="$HOME/llvm/bin"
-          echo "$LLVM_BIN" >> "$GITHUB_PATH"
-          export PATH="$LLVM_BIN:$PATH"
+          curl -fsSL "https://micro.mamba.pm/api/micromamba/${MM_SUBDIR}/latest" | tar -xj -C "$HOME/.local" bin/micromamba
+          PKGS=(llvm-tools=23.1.7 glslang shaderc spirv-tools bison)
+          command -v ninja >/dev/null 2>&1 || PKGS+=(ninja)
+          command -v pkg-config >/dev/null 2>&1 || PKGS+=(pkg-config)
+          "$HOME/.local/bin/micromamba" create -y -p "$HOME/tools" -c conda-forge "${PKGS[@]}"
+          echo "$HOME/tools/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/tools/bin:$PATH"
 
-          # Install only missing non-LLVM tools (skip llvm and already-installed ninja/pkg-config/flex)
-          NEED=("bison")
-          for pair in "glslangValidator:glslang" "glslc:shaderc" "spirv-val:spirv-tools" "ninja:ninja" "pkg-config:pkgconf"; do
-            cmd="${pair%%:*}"; pkg="${pair##*:}"
-            command -v "$cmd" >/dev/null 2>&1 || NEED+=("$pkg")
-          done
-          for attempt in 1 2 3; do
-            if brew install "${NEED[@]}"; then break; fi
-            echo "::warning::brew install attempt $attempt failed; retrying"
-            sleep $((attempt * 10))
-          done
-          echo "$(brew --prefix bison)/bin" >> "$GITHUB_PATH"
+          if command -v brew >/dev/null 2>&1; then
+            BREW_LLVM="$(brew --prefix llvm)"
+            mkdir -p "$(dirname "$BREW_LLVM")"
+            [ -e "$BREW_LLVM" ] || ln -sfn "$HOME/tools" "$BREW_LLVM"
+          fi
           mkdir -p UniXNU/.cache/mesa-tools/bin
-          ln -sf "$(brew --prefix bison)/bin/bison" UniXNU/.cache/mesa-tools/bin/bison
+          ln -sf "$HOME/tools/bin/bison" UniXNU/.cache/mesa-tools/bin/bison
+          llvm-as --version
+          llvm-objcopy --version
+          glslangValidator --version | head -n 2
+          glslc --version | head -n 2
+          spirv-val --version | head -n 2
           UniXNU/.cache/mesa-tools/bin/bison --version | head -n 2
 
       - name: Install Rust 1.98.0 with rust-src
