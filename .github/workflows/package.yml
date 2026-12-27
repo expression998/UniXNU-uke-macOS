@@ -246,6 +246,20 @@ jobs:
           python3 device/drivers/Ath12kWifi/tools/prepare-ath11k.py
           python3 device/drivers/Ath12kWifi/tools/stage-wcn6750-qmi.py
           (cd device && UNIXNU_UEFI=../uefi-uke UNIXNU_DTB=../uefi-uke/Resources/DTBs/uke.dtb python3 scripts/check-uke.py)
+          python3 device/scripts/build-qcom-dwc3.py --check-headers
+          python3 device/scripts/build-qca-bluetooth.py --check
+          python3 - <<'PY'
+          import importlib.util
+          from pathlib import Path
+          dev = Path('device')
+          if (dev / '.cache/firmware/devauth/devauth.mdt').is_file():
+              spec = importlib.util.spec_from_file_location('ka', str(dev / 'scripts/keyboard-auth-assets.py'))
+              ka = importlib.util.module_from_spec(spec)
+              spec.loader.exec_module(ka)
+              info = ka.generate(dev, Path('/tmp/preflight-devauth.c'))
+              print(f'Preflight devauth TA packed cleanly: {info["bytes"]} B (mdt {info["mdt_bytes"]} B)')
+              Path('/tmp/preflight-devauth.c').unlink(missing_ok=True)
+          PY
           dtc -I dts -O dtb -i UniXNU-sm7675-common/dts -o /tmp/preflight-hardware.dtb device/dts/uke.dts
           python3 - <<'PY'
           import sys, tomllib

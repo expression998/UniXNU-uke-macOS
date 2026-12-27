@@ -88,13 +88,13 @@ def compile_unit(source, record, obj, extra, language):
     i = 0
     while i < len(args):
         arg = args[i]
-        if arg in ('-o', '-MF', '-MT', '-MQ', '-c', '-x') or arg.startswith('-Wp,-MMD,'):
-            if arg in ('-o', '-MF', '-MT', '-MQ', '-x'):
+        if arg in ('-o', '-MF', '-MT', '-MQ', '-MJ', '-c', '-x') or arg.startswith('-Wp,-MMD,'):
+            if arg in ('-o', '-MF', '-MT', '-MQ', '-MJ', '-x'):
                 i += 2
             else:
                 i += 1
             continue
-        if arg in ('-MMD', '-MD', '-MP'):
+        if arg in ('-MMD', '-MD', '-MP', '-flto', '-emit-llvm', '-fembed-bitcode', '-fembed-bitcode-marker') or arg.startswith(('-flto=', '-fembed-bitcode')):
             i += 1
             continue
         if arg == record.get('file') or (not arg.startswith('-') and (arg.endswith('.c') or arg.endswith('.cpp') or arg.endswith('.s') or arg.endswith('.S'))):

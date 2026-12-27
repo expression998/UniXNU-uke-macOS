@@ -898,23 +898,8 @@ if (KITS / 'UkeDpu9Backend.cpp').is_file():
                 ('-Oz', '-I', str(KITS), '-I', str(ROOT / 'drivers/GopFramebuffer'), '-I', str(dpu9_inc)))
     extra_objects.append(DPU9_OUT / 'UkeDpu9Backend.o')
     if (KITS / 'UkeDpu9Sysctl.c').is_file():
-        bsd_rec = json.loads((ROOT / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_sysctl.o.json').read_text().rstrip().rstrip(','))
-        bsd_cmd = [bsd_rec['arguments'][0], '-xc', str(KITS / 'UkeDpu9Sysctl.c'), '-o', str(DPU9_OUT / 'UkeDpu9Sysctl.o')]
-        skip = False
-        for a in bsd_rec['arguments'][1:]:
-            if skip:
-                skip = False
-                continue
-            if a in ('-o', '-MF', '-MT', '-MQ', '-c') and a != '-c':
-                skip = True
-                continue
-            if a == '-c':
-                bsd_cmd.append(a)
-                continue
-            if a.endswith('.c') or a.endswith('.o') or a in ('-MD', '-MMD', '-MP') or a.startswith('-Werror'):
-                continue
-            bsd_cmd.append(a)
-        run(bsd_cmd, cwd=bsd_rec['directory'])
+        compile_c(KITS / 'UkeDpu9Sysctl.c', DPU9_OUT / 'UkeDpu9Sysctl.o',
+                  record='bsd/DEVELOPMENT/kern_sysctl.o.json')
         extra_objects.append(DPU9_OUT / 'UkeDpu9Sysctl.o')
     print('DPU9(UkeDpu9Backend): compiled SM7675 DPU 9.x UBWC 4.0 backend + sysctl')
 

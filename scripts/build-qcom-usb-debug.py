@@ -67,7 +67,8 @@ def relaxed_record(source, target):
     arguments = record['arguments']
     compiler, rest = arguments[0], [a for a in arguments[1:] if not a.startswith('-W')]
     source_file = record['file']
-    keep = [a for a in rest if a not in ('-c', '-fsyntax-only', source_file)]
+    keep = [a for a in rest if a not in ('-c', '-fsyntax-only', '-flto', '-emit-llvm', '-fembed-bitcode', '-fembed-bitcode-marker', source_file)
+            and not a.startswith(('-flto=', '-fembed-bitcode'))]
 
     for _ in range(16):
         probe = subprocess.run([compiler, '-fsyntax-only', '-x', 'c', *keep, os.devnull],
