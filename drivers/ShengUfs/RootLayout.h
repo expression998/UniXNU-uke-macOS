@@ -119,8 +119,12 @@ static bool findRootLayout (RootLayout *layout, const char **why)
     *why = "GPT entries CRC";
     return false;
   }
-  static const char wanted[] = "userdata";
-  bool found = false;
+  // Dual-boot support: prefer a dedicated "unixnu" GPT partition on LUN 0 so Android's
+  // "userdata" stays intact; fall back to "userdata" only when no "unixnu" partition exists.
+  static const char wantedDual[] = "unixnu";
+  static const char wantedStock[] = "userdata";
+  bool foundDual = false, foundStock = false;
+  uint64_t dualFirst = 0, dualLast = 0, stockFirst = 0, stockLast = 0;
   for (uint32_t index = 0; index < count; index++) {
     const uint8_t *entry = gScratch + index * 128;
     if (!rootEntryUsed (entry)) continue;
@@ -136,25 +140,51 @@ static bool findRootLayout (RootLayout *layout, const char **why)
         return false;
       }
     }
-    bool match = true;
-    for (unsigned c = 0; c < sizeof (wanted); c++) {
-      if (entry[56 + 2 * c] != static_cast<uint8_t> (wanted[c]) || entry[57 + 2 * c] != 0) {
-        match = false;
+    bool matchDual = true;
+    for (unsigned c = 0; c < sizeof (wantedDual); c++) {
+      if (entry[56 + 2 * c] != static_cast<uint8_t> (wantedDual[c]) || entry[57 + 2 * c] != 0) {
+        matchDual = false;
         break;
       }
     }
-    if (match) {
-      if (found) {
+    if (matchDual) {
+      if (foundDual) {
+        *why = "duplicate unixnu partition";
+        return false;
+      }
+      dualFirst = entryFirst;
+      dualLast = entryLast;
+      foundDual = true;
+    }
+    bool matchStock = true;
+    for (unsigned c = 0; c < sizeof (wantedStock); c++) {
+      if (entry[56 + 2 * c] != static_cast<uint8_t> (wantedStock[c]) || entry[57 + 2 * c] != 0) {
+        matchStock = false;
+        break;
+      }
+    }
+    if (matchStock) {
+      if (foundStock) {
         *why = "duplicate userdata partition";
         return false;
       }
-      layout->userdataFirst = le64 (entry + 32);
-      layout->userdataLast = le64 (entry + 40);
-      found = true;
+      stockFirst = entryFirst;
+      stockLast = entryLast;
+      foundStock = true;
     }
   }
-  if (!found || layout->userdataLast < layout->userdataFirst) {
-    *why = "no userdata partition";
+  if (foundDual) {
+    layout->userdataFirst = dualFirst;
+    layout->userdataLast = dualLast;
+  } else if (foundStock) {
+    layout->userdataFirst = stockFirst;
+    layout->userdataLast = stockLast;
+  } else {
+    *why = "no unixnu or userdata partition";
+    return false;
+  }
+  if (layout->userdataLast < layout->userdataFirst) {
+    *why = "invalid target partition";
     return false;
   }
   gRootDiagnostic.first = layout->userdataFirst;

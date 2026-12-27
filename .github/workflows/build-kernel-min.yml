@@ -82,8 +82,9 @@ jobs:
   prepare-firmware:
     uses: ./.github/workflows/fetch-xiaomi-firmware.yml
     with:
+      rom: cn
       checkout_path: UniXNU-uke
-      cache_key: v1
+      cache_key: v1-cn
 
   kernel:
     needs: prepare-firmware
@@ -209,7 +210,7 @@ jobs:
         continue-on-error: true
         with:
           path: UniXNU-uke/.cache/firmware
-          key: uke-xiaomi-firmware-UniXNU-uke-v1
+          key: uke-xiaomi-firmware-UniXNU-uke-v1-cn
           restore-keys: uke-xiaomi-firmware-UniXNU-uke-
 
       - name: Expose A732 GPU firmware to core checkout path
