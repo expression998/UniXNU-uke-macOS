@@ -25,14 +25,14 @@ on:
           - macos-15-intel
           - macos-26-intel
           - macos-26
-        default: macos-15-intel
+        default: macos-26-intel
 
 permissions:
   contents: read
 
 jobs:
   data-seed:
-    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 90
 
     steps:

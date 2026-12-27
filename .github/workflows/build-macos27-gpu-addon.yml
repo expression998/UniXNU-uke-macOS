@@ -35,7 +35,7 @@ on:
       runner:
         description: 'GitHub Actions macOS runner label (Intel avoids ARM64 capacity queue)'
         required: true
-        default: 'macos-15-intel'
+        default: 'macos-26-intel'
       xcode:
         description: 'Xcode version on runner (e.g. 16.4 or 26.6; falls back to newest installed)'
         required: true
@@ -51,7 +51,7 @@ env:
 
 jobs:
   addon:
-    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 90
 
     steps:
