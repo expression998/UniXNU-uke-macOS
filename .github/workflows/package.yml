@@ -216,7 +216,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p data-seed
-          gh run download 52092594954 -n uke-macos-data-seed-130g -D data-seed
+          gh run download 52092594954 -R "${{ github.repository }}" -n uke-macos-data-seed-130g -D data-seed
           ls -lh data-seed/data.dbr
 
       - name: package
