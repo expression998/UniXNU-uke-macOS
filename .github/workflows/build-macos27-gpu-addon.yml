@@ -98,7 +98,7 @@ jobs:
           git -C drivers/NativeMetal checkout --detach FETCH_HEAD
           git -C drivers/NativeMetal rev-parse HEAD
 
-      - name: Install build dependencies (prebuilt conda-forge llvm-objcopy 23.1.7 + brew bison bottle)
+      - name: Install build dependencies (prebuilt conda-forge llvm-objcopy 23.1.7 + glslangValidator + brew bison bottle)
         run: |
           set -euxo pipefail
           ARCH=$(uname -m)
@@ -109,9 +109,10 @@ jobs:
             MM_SUBDIR="osx-64"
           fi
           curl -fsSL "https://micro.mamba.pm/api/micromamba/${MM_SUBDIR}/latest" | tar -xj -C "$HOME/.local" bin/micromamba
-          "$HOME/.local/bin/micromamba" create -y -p "$HOME/tools" -c conda-forge llvm-tools=23.1.7
-          # Expose only llvm-objcopy on PATH so conda libraries/tools do not shadow macOS/Meson tools
+          "$HOME/.local/bin/micromamba" create -y -p "$HOME/tools" -c conda-forge llvm-tools=23.1.7 glslang
+          # Expose only llvm-objcopy and glslangValidator on PATH so conda libraries/tools do not shadow macOS/Meson tools
           ln -sf "$HOME/tools/bin/llvm-objcopy" "$HOME/.local/bin/llvm-objcopy"
+          ln -sf "$HOME/tools/bin/glslangValidator" "$HOME/.local/bin/glslangValidator"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           export PATH="$HOME/.local/bin:$PATH"
 
@@ -127,6 +128,7 @@ jobs:
           mkdir -p UniXNU/.cache/mesa-tools/bin
           ln -sf "$(command -v bison)" UniXNU/.cache/mesa-tools/bin/bison
           llvm-objcopy --version
+          glslangValidator --version | head -n 2
           UniXNU/.cache/mesa-tools/bin/bison --version | head -n 2
 
       - name: Install Rust 1.98.0 with rust-src
