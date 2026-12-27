@@ -98,18 +98,33 @@ jobs:
           git -C drivers/AdrenoMetal rev-parse HEAD
           git -C kits/AdrenoPM4 rev-parse HEAD
 
-      - name: Install build dependencies (LLVM, glslang, shaderc/spirv-tools, bison, flex, ninja)
+      - name: Install build dependencies (prebuilt LLVM + bison/glslang/shaderc/spirv-tools)
         run: |
-          set -x
+          set -euxo pipefail
+          ARCH=$(uname -m)
+          mkdir -p "$HOME/llvm"
+          if [ "$ARCH" = "arm64" ]; then
+            LLVM_URL="https://github.com/llvm/llvm-project/releases/download/llvmorg-19.1.7/LLVM-19.1.7-macOS-ARM64.tar.xz"
+          else
+            LLVM_URL="https://github.com/llvm/llvm-project/releases/download/llvmorg-19.1.7/LLVM-19.1.7-macOS-X64.tar.xz"
+          fi
+          curl -fsSL "$LLVM_URL" | tar -xJ --strip-components=1 -C "$HOME/llvm"
+          LLVM_BIN="$HOME/llvm/bin"
+          echo "$LLVM_BIN" >> "$GITHUB_PATH"
+          export PATH="$LLVM_BIN:$PATH"
+
+          # Install only missing non-LLVM tools (skip llvm and already-installed ninja/pkg-config/flex)
+          NEED=("bison")
+          for pair in "glslangValidator:glslang" "glslc:shaderc" "spirv-val:spirv-tools" "ninja:ninja" "pkg-config:pkgconf"; do
+            cmd="${pair%%:*}"; pkg="${pair##*:}"
+            command -v "$cmd" >/dev/null 2>&1 || NEED+=("$pkg")
+          done
           for attempt in 1 2 3; do
-            if brew install llvm glslang shaderc spirv-tools bison flex ninja pkg-config; then break; fi
+            if brew install "${NEED[@]}"; then break; fi
             echo "::warning::brew install attempt $attempt failed; retrying"
-            brew update --quiet || true
             sleep $((attempt * 10))
           done
-          echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
           echo "$(brew --prefix bison)/bin" >> "$GITHUB_PATH"
-          echo "$(brew --prefix flex)/bin" >> "$GITHUB_PATH"
           mkdir -p UniXNU/.cache/mesa-tools/bin
           ln -sf "$(brew --prefix bison)/bin/bison" UniXNU/.cache/mesa-tools/bin/bison
           UniXNU/.cache/mesa-tools/bin/bison --version | head -n 2

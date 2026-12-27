@@ -101,15 +101,38 @@ jobs:
 
       - name: tools
         run: |
-          brew install dtc llvm lld cmake ninja mtools unifdef bison pkgconf blacktop/tap/ipsw
-          LLVM_BIN="$(brew --prefix llvm)/bin"
-          LLD_BIN="$(brew --prefix lld)/bin"
+          set -euo pipefail
+          ARCH=$(uname -m)
+          # 1. Prebuilt LLVM+LLD (avoids 2+ hour Homebrew source build on Intel macOS)
+          mkdir -p "$HOME/llvm" "$HOME/.local/bin"
+          if [ "$ARCH" = "arm64" ]; then
+            LLVM_URL="https://github.com/llvm/llvm-project/releases/download/llvmorg-19.1.7/LLVM-19.1.7-macOS-ARM64.tar.xz"
+            IPSW_URL="https://github.com/blacktop/ipsw/releases/download/v3.1.763/ipsw_3.1.763_macOS_arm64.tar.gz"
+          else
+            LLVM_URL="https://github.com/llvm/llvm-project/releases/download/llvmorg-19.1.7/LLVM-19.1.7-macOS-X64.tar.xz"
+            IPSW_URL="https://github.com/blacktop/ipsw/releases/download/v3.1.763/ipsw_3.1.763_macOS_x86_64.tar.gz"
+          fi
+          curl -fsSL "$LLVM_URL" | tar -xJ --strip-components=1 -C "$HOME/llvm"
+          LLVM_BIN="$HOME/llvm/bin"
+          [ -e "$LLVM_BIN/lld-link" ] || ln -sf lld "$LLVM_BIN/lld-link"
+          curl -fsSL "$IPSW_URL" | tar -xz -C "$HOME/.local/bin" ipsw
+          chmod +x "$HOME/.local/bin/ipsw"
+          # 2. Only install tiny missing tools via Homebrew (skip already-installed cmake/ninja/pkgconf)
+          export HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1
+          NEED=()
+          for pair in "dtc:dtc" "mformat:mtools" "unifdef:unifdef" "cmake:cmake" "ninja:ninja" "pkg-config:pkgconf"; do
+            cmd="${pair%%:*}"; pkg="${pair##*:}"
+            command -v "$cmd" >/dev/null 2>&1 || NEED+=("$pkg")
+          done
+          NEED+=("bison")
+          brew install "${NEED[@]}"
           BISON_BIN="$(brew --prefix bison)/bin"
           {
             echo "$LLVM_BIN"
-            echo "$LLD_BIN"
+            echo "$HOME/.local/bin"
             echo "$BISON_BIN"
           } >> "$GITHUB_PATH"
+          export PATH="$LLVM_BIN:$HOME/.local/bin:$BISON_BIN:$PATH"
           # Fail fast, naming the tool, before forty minutes of build.
           ok=1
           for t in clang xcodebuild make git python3 ninja cmake dtc fdtget fdtput aea \
@@ -117,8 +140,7 @@ jobs:
             command -v "$t" >/dev/null || { echo "missing tool: $t"; ok=0; }
           done
           for t in lld-link llvm-lib llvm-rc llvm-nm llvm-objcopy; do
-            [ -f "$LLVM_BIN/$t" ] || [ -f "$LLD_BIN/$t" ] \
-              || { echo "missing tool: $t"; ok=0; }
+            [ -e "$LLVM_BIN/$t" ] || { echo "missing tool: $t"; ok=0; }
           done
           [ "$ok" = 1 ]
 
