@@ -48,11 +48,12 @@ env:
   HOMEBREW_NO_AUTO_UPDATE: 1
   HOMEBREW_NO_INSTALL_CLEANUP: 1
   HOMEBREW_NO_ENV_HINTS: 1
+  HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: 1
 
 jobs:
   addon:
     runs-on: ${{ inputs.runner || 'macos-26-intel' }}
-    timeout-minutes: 90
+    timeout-minutes: 300
 
     steps:
       - name: Diagnose runner environment
