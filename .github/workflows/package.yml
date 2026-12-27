@@ -85,13 +85,14 @@ jobs:
 
       # The device firmware: board.toml [firmware] names Platforms/Xiaomi/ukePkg/uke.dsc and
       # Resources/Configs/uke.toml of this checkout, and the boot image step takes it as --uefi.
+      # Omit submodules: recursive here — firmware.py shallow-inits only the 4 submodules board.toml
+      # needs (Mu_Basecore is provided separately), avoiding 15+ minute openssl fuzz/boringssl clones.
       - name: Check out the device firmware
         uses: actions/checkout@v4
         with:
           repository: TongHuaQWQ/uefi-uke
           ref: uke
           path: uefi-uke
-          submodules: recursive
 
       - name: Restore Xiaomi firmware cache (GPU, VPU, touch, Bluetooth, devauth)
         uses: actions/cache/restore@v4
