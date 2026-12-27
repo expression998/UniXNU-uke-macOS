@@ -38,7 +38,7 @@ for path in paths:
         contents = path.read_bytes()
         destination.write_bytes(contents)
         patch = root / patches[path.name]
-        subprocess.run(["patch", "--batch", "--forward", "--fuzz=0", "--no-backup-if-mismatch", "-p1", "-i", str(patch)],
+        subprocess.run(["patch", "-t", "-N", "-F", "0", "-p1", "-i", str(patch)],
                        cwd=output, check=True, stdout=subprocess.DEVNULL)
         patched.append({"source": str(path.relative_to(source)), "patch": patches[path.name],
                         "patch_sha256": hashlib.sha256(patch.read_bytes()).hexdigest(),

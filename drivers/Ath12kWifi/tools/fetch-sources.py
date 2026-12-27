@@ -24,6 +24,13 @@ def resolve(name, source, check_only):
         subprocess.run(["git", "clone", "--depth", "1", "--branch", source["ref"],
                         "--filter=blob:none", "--sparse", source["url"], str(directory)], check=True)
     revision = git(directory, "rev-parse", "HEAD")
+    if revision != source["commit"] and not check_only:
+        # Moving branches (e.g. freebsd releng/15.1) advance past the locked commit;
+        # fetch the exact locked SHA shallowly when supported by the remote.
+        subprocess.run(["git", "-C", str(directory), "fetch", "--depth", "1",
+                        "--filter=blob:none", "origin", source["commit"]], check=True)
+        subprocess.run(["git", "-C", str(directory), "checkout", "--detach", "FETCH_HEAD"], check=True)
+        revision = git(directory, "rev-parse", "HEAD")
     if revision != source["commit"]:
         raise SystemExit(f"{name}: expected {source['commit']}, found {revision}; preserve the existing checkout and select the locked source")
     paths = [path.lstrip("/") for path in source["paths"]]

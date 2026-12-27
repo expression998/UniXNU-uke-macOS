@@ -136,6 +136,10 @@ jobs:
           done
           exec "$LLVM_BIN/clang-23" -isysroot "$MACOS_SDK" "\$@"
           EOF
+          CXX_INC=""
+          if [ -d "$MACOS_SDK/usr/include/c++/v1" ]; then
+            CXX_INC="-isystem $MACOS_SDK/usr/include/c++/v1"
+          fi
           cat > "$LLVM_BIN/clang++" <<EOF
           #!/bin/sh
           for a in "\$@"; do
@@ -145,7 +149,7 @@ jobs:
                 ;;
             esac
           done
-          exec "$LLVM_BIN/clang++-23" -isysroot "$MACOS_SDK" "\$@"
+          exec "$LLVM_BIN/clang++-23" -isysroot "$MACOS_SDK" $CXX_INC "\$@"
           EOF
           chmod +x "$LLVM_BIN/clang" "$LLVM_BIN/clang++"
 
@@ -172,19 +176,21 @@ jobs:
 
           # Fail fast, naming the tool, before forty minutes of build.
           ok=1
-          for t in clang xcodebuild make git python3 ninja cmake dtc fdtget fdtput aea \
-                   compression_tool mformat mcopy ipsw bison unifdef; do
+          for t in clang clang++ xcodebuild xcrun make git python3 ninja cmake dtc fdtget fdtput aea \
+                   compression_tool mformat mcopy ipsw bison unifdef patch; do
             command -v "$t" >/dev/null || { echo "missing tool: $t"; ok=0; }
           done
-          for t in lld-link llvm-lib llvm-rc llvm-nm llvm-objcopy; do
+          for t in lld-link ld.lld llvm-lib llvm-rc llvm-ar llvm-nm llvm-objcopy llvm-size llvm-readelf; do
             [ -e "$LLVM_BIN/$t" ] || { echo "missing tool: $t"; ok=0; }
           done
+          xcrun -f iig >/dev/null || { echo "missing tool: xcrun iig"; ok=0; }
           [ "$ok" = 1 ]
           clang --version | head -n 2
           printf '#include <stdio.h>\nint main(void){return 0;}\n' | clang -x c - -o /tmp/host-smoke && /tmp/host-smoke
+          printf '#include <vector>\n#include <iostream>\nint main(){std::vector<int> v={1,2}; return v.size()==2?0:1;}\n' | clang++ -x c++ -std=c++17 - -o /tmp/host-cxx-smoke && /tmp/host-cxx-smoke
           clang --target=aarch64-unknown-windows -c -x c /dev/null -o /tmp/uefi-smoke.obj
           clang --target=aarch64-none-elf -c -x c /dev/null -o /tmp/elf-smoke.o
-          rm -f /tmp/host-smoke /tmp/uefi-smoke.obj /tmp/elf-smoke.o
+          rm -f /tmp/host-smoke /tmp/host-cxx-smoke /tmp/uefi-smoke.obj /tmp/elf-smoke.o
 
       # The same fail-fast for the checkouts: a missing sibling used to surface as "soc sm7675: ... is
       # not a directory" eight minutes into the run, or as a firmware step without a platform.
@@ -196,7 +202,8 @@ jobs:
                       ../UniXNU-sm7675-common/soc.toml \
                       ../uefi-uke/Resources/Configs/uke.toml \
                       ../uefi-uke/Platforms/Xiaomi/ukePkg/uke.dsc \
-                      ../uefi-uke/Resources/Scripts/mkbootimg.py; do
+                      ../uefi-uke/Resources/Scripts/mkbootimg.py \
+                      ../uefi-uke/Resources/DTBs/uke.dtb; do
             [ -e "$path" ] || { echo "missing checkout path: $path"; ok=0; }
           done
           [ "$ok" = 1 ]
@@ -219,10 +226,43 @@ jobs:
           gh run download 52092594954 -R "${{ github.repository }}" -n uke-macos-data-seed-130g -D data-seed
           ls -lh data-seed/data.dbr
 
+      - name: Cache driver external sources (Ath12kWifi, QcomIris, QcaBluetooth)
+        uses: actions/cache@v4
+        with:
+          path: |
+            device/drivers/Ath12kWifi/deps
+            device/drivers/QcomIris/deps
+            device/drivers/QcaBluetooth/out/linux
+          key: uke-driver-deps-v1-${{ hashFiles('device/drivers/Ath12kWifi/tools/source-lock.json', 'device/drivers/QcomIris/tools/source-lock.json', 'device/drivers/QcaBluetooth/tools/source-lock.json') }}
+
+      - name: Fetch and preflight driver external sources, DTS, and UEFI map
+        run: |
+          set -euo pipefail
+          python3 device/drivers/Ath12kWifi/tools/fetch-sources.py
+          python3 device/drivers/QcomIris/tools/fetch-sources.py
+          python3 device/drivers/QcaBluetooth/tools/prepare-linux.py
+          # Fail-fast preflight BEFORE the 25-minute XNU build:
+          bash device/drivers/Ath12kWifi/tools/prepare.sh
+          python3 device/drivers/Ath12kWifi/tools/prepare-ath11k.py
+          python3 device/drivers/Ath12kWifi/tools/stage-wcn6750-qmi.py
+          (cd device && UNIXNU_UEFI=../uefi-uke UNIXNU_DTB=../uefi-uke/Resources/DTBs/uke.dtb python3 scripts/check-uke.py)
+          dtc -I dts -O dtb -i UniXNU-sm7675-common/dts -o /tmp/preflight-hardware.dtb device/dts/uke.dts
+          python3 - <<'PY'
+          import sys, tomllib
+          from pathlib import Path
+          sys.path.insert(0, 'UniXNU/scripts')
+          from unixnu.devicetree import generate
+          board = tomllib.loads(Path('device/board.toml').read_text())
+          adt = generate('/tmp/preflight-hardware.dtb', board, unique_chip_id='00C0FFEE', data=True, root_policies=True)
+          print(f'Preflight ADT generated cleanly: {len(adt)} bytes')
+          PY
+          rm -f /tmp/preflight-hardware.dtb
+
       - name: package
         working-directory: device
         env:
           UNIXNU_DEVICE: ${{ github.workspace }}/device
+          UNIXNU_DTB: ${{ github.workspace }}/uefi-uke/Resources/DTBs/uke.dtb
           UNIXNU_UNIQUE_CHIP_ID: ${{ env.RESOLVED_CHIP_SEED }}
           GITHUB_TOKEN: ${{ github.token }}
           OS_PROFILE: ${{ inputs.os }}
@@ -240,6 +280,9 @@ jobs:
             UniXNU/out/uke/*/*/kernel/kernel.macho
             UniXNU/out/uke/*/*/package.manifest.json
             UniXNU/out/uke/*/*/tree/build/sheng-source-storage/root-policies.bin
+            UniXNU/out/uke/*/*/device-tree/hardware.dtb
+            uefi-uke/Build/ukePkg/DEBUG_CLANGPDB/FV/SILICIUM_UEFI.fd
+            uefi-uke/Resources/DTBs/uke.dtb
 
       - name: Upload failure logs
         if: failure()

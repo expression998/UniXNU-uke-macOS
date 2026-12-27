@@ -51,7 +51,14 @@ if __name__ == '__main__':
     errors = []
     if not rows or len(rows) > 128:
         errors.append('Empty map or descriptor capacity exceeded')
+    reclaimed_mpss = any(n == 'mpss_region_reclaim@8bc00000' for n, _, _, _ in rows)
     for name, base, size in reservations:
+        if name == 'mpss_region@8bc00000' and reclaimed_mpss:
+            # Wi-Fi-only tablet (no cellular modem): uefi-uke intentionally reclaims 204 MiB
+            # (0x8BC00000..0x98800000) as Conv while keeping the top 1 MiB guard reserved.
+            if any(n == 'mpss_region_guard@98800000' and re.search(r'\bReserv\b', attrs)
+                   for n, _, _, attrs in rows):
+                continue
         if not any(a == base and s == size and re.search(r'\bReserv\b', attrs)
                    for _, a, s, attrs in rows):
             errors.append(f'Missing reservation: {name}')
@@ -101,7 +108,9 @@ if __name__ == '__main__':
               'stock_regions_checked': stock_count,
               'static_errors': errors, 'missing_vendor_inputs': missing,
               'runtime_ram_verified': False, 'hardware_boot_demonstrated': False}
-    Path('build/uke/check.json').write_text(json.dumps(result, indent=2) + '\n')
+    check_out = Path('build/uke/check.json')
+    check_out.parent.mkdir(parents=True, exist_ok=True)
+    check_out.write_text(json.dumps(result, indent=2) + '\n')
     print(f'{len(reservations)} DTS reservations checked against {len(rows)} descriptors')
     print(f'{len(errors)} static errors; {len(missing)} vendor inputs still missing; hardware unverified')
     for error in errors:
