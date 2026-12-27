@@ -71,14 +71,27 @@ jobs:
           git -C UniXNU-sm7675-common fetch -q --depth 1 origin "$sha" || git -C UniXNU-sm7675-common fetch -q origin
           git -C UniXNU-sm7675-common checkout -q "$sha"
 
-      - name: Host tools
-        run: brew install openssl@3 ipsw
+      - name: Host tools (fast prebuilt ipsw binary)
+        run: |
+          set -euo pipefail
+          ARCH=$(uname -m)
+          if [ "$ARCH" = "arm64" ]; then
+            ASSET="ipsw_3.1.763_macOS_arm64.tar.gz"
+          else
+            ASSET="ipsw_3.1.763_macOS_x86_64.tar.gz"
+          fi
+          curl -fsSL "https://github.com/blacktop/ipsw/releases/download/v3.1.763/$ASSET" -o /tmp/ipsw.tgz
+          mkdir -p "$HOME/.local/bin"
+          tar -xzf /tmp/ipsw.tgz -C "$HOME/.local/bin" ipsw
+          chmod +x "$HOME/.local/bin/ipsw"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/ipsw" version
 
       - name: Fetch the macOS 27.3 OS member
         working-directory: UniXNU
         run: |
           set -euo pipefail
-          ./unixnu ipsw fetch OS -D ../UniXNU-uke | tee /tmp/os-member.txt
+          ./unixnu ipsw fetch OS -D ../UniXNU-uke --local-module sm7675=../UniXNU-sm7675-common | tee /tmp/os-member.txt
 
       - name: Build the 192 GiB macOS Data seed
         working-directory: UniXNU
