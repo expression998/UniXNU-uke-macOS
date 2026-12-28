@@ -394,6 +394,12 @@ extern "C" int boot_progress_prepare_scanout(void) {return 1;}
 extern "C" void boot_progress_cancel_scanout(void) {}
 extern "C" void boot_progress_stage(const char *) {}
 extern "C" int boot_progress_pulse_anchor(uintptr_t,uint64_t,unsigned,unsigned,unsigned) {return 0;}
+// Optional Gunyah CDSP/CMA hooks declared weak_import by UkeGunyahProbe.cpp; static arm64e.kernel
+// links cannot leave weak_import symbols unresolved when those optional modules are absent.
+extern "C" __attribute__((weak)) void uke_cdsp_service_publish(void) {}
+extern "C" __attribute__((weak)) uint64_t uke_gunyah_cma_info(void) {return 0ULL;}
+extern "C" __attribute__((weak)) kern_return_t uke_gunyah_cma_alloc_contig(uint64_t,uint64_t *,uint64_t *,void **) {return KERN_FAILURE;}
+extern "C" __attribute__((weak)) void uke_gunyah_cma_free_contig(void *) {}
 '''
 if not adreno_enabled:
     support_body += '''extern "C" bool native_adreno_fences(uint32_t *submitted,uint32_t *retired) {
