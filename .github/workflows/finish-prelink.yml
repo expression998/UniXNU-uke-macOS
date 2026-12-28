@@ -1,0 +1,179 @@
+name: finish-prelink
+
+# Fast ~2-minute Linux workflow that reuses the already-built native XNU kernel
+# artifact (`native-xnu-kernel-19` from package #19) — NEVER recompiles XNU.
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_run_id:
+        description: "Run ID holding native-xnu-kernel-* artifact"
+        type: string
+        default: "52236439296"
+      kernel_artifact:
+        description: "Artifact name"
+        type: string
+        default: "native-xnu-kernel-19"
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  prelink:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out device repository
+        uses: actions/checkout@v4
+        with:
+          path: device
+
+      - name: Check out UniXNU
+        uses: actions/checkout@v4
+        with:
+          repository: TongHuaQWQ/UniXNU
+          ref: macos
+          path: UniXNU
+
+      - name: Install lzfse
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq build-essential git
+          git clone --depth 1 https://github.com/lzfse/lzfse.git /tmp/lzfse
+          make -C /tmp/lzfse -j"$(nproc)"
+          BIN="$(find /tmp/lzfse -type f -name lzfse -executable | head -n 1)"
+          test -n "$BIN"
+          sudo install -m 755 "$BIN" /usr/local/bin/lzfse
+          lzfse -h || true
+
+      - name: Download saved native XNU kernel artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p saved
+          gh run download "${{ inputs.kernel_run_id }}" -R "${{ github.repository }}" -n "${{ inputs.kernel_artifact }}" -D saved
+          find saved -type f -exec ls -lh {} +
+
+      - name: Fetch & decompress 26C5035r KernelCache (cached)
+        uses: actions/cache@v4
+        id: kc-cache
+        with:
+          path: UniXNU/out/ipsw/26C5035r/kernelcache.decompressed
+          key: uke-26C5035r-kernelcache-d1003b51
+
+      - name: Download KernelCache from Apple IPSW if not cached
+        if: steps.kc-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, plistlib, struct, subprocess, sys, zipfile
+          from pathlib import Path
+          sys.path.insert(0, 'UniXNU/scripts')
+          from unixnu.ipsw import RangeFile, im4p_payload
+          url = 'https://updates.cdn-apple.com/2026FallSeed/53df7654-4865-4259-8dae-30177b76f104/UniversalMac_27.3_26C5035r_Restore.ipsw'
+          expected = 'd1003b5143ffd88439b4d45b6017f587171cfe6855660bed05370a2ea5db9fe9'
+          out_dir = Path('UniXNU/out/ipsw/26C5035r')
+          out_dir.mkdir(parents=True, exist_ok=True)
+          z = zipfile.ZipFile(RangeFile(url))
+          m = plistlib.loads(z.read('BuildManifest.plist'))
+          ident = next(
+              i for i in m['BuildIdentities']
+              if i['Info']['DeviceClass'] == 'k114cap' and i['Info']['RestoreBehavior'] == 'Erase'
+              and int(i['ApChipID'], 16) == 0x6050 and int(i['ApBoardID'], 16) == 4
+          )
+          member = ident['Manifest']['KernelCache']['Info']['Path']
+          print('Extracting KernelCache:', member)
+          payload = im4p_payload(z.read(member))
+          packed, raw = out_dir / 'kernelcache.lzfse', out_dir / 'kernelcache.fat'
+          packed.write_bytes(payload)
+          subprocess.run(['lzfse', '-decode', '-i', str(packed), '-o', str(raw)], check=True)
+          fat = raw.read_bytes()
+          if fat[:4] == b'\xca\xfe\xba\xbe':
+              count = struct.unpack('>I', fat[4:8])[0]
+              slices = [struct.unpack('>5I', fat[8 + 20 * i:28 + 20 * i]) for i in range(count)]
+              arm64 = [s for s in slices if s[0] == 0x0100000c]
+              assert len(arm64) == 1
+              _, _, off, sz, _ = arm64[0]
+              fat = fat[off:off + sz]
+          packed.unlink()
+          raw.unlink()
+          got = hashlib.sha256(fat).hexdigest()
+          assert got == expected, f'KernelCache sha256 mismatch: {got} != {expected}'
+          (out_dir / 'kernelcache.decompressed').write_bytes(fat)
+          print(f'KernelCache OK: {len(fat)} bytes sha256={got}')
+          PY
+
+      - name: Run emit_prelink.py using saved native XNU kernel
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, subprocess, sys, tomllib
+          from pathlib import Path
+
+          saved = Path('saved')
+          kernel = next(saved.rglob('mach.development.bcm2837.unstripped.noctf'))
+          kc = Path('UniXNU/out/ipsw/26C5035r/kernelcache.decompressed')
+          board = tomllib.loads(Path('device/board.toml').read_text())
+          spec = board['kernel']['prelink']
+          out_dir = Path('out')
+          out_dir.mkdir(exist_ok=True)
+          output = out_dir / 'kernel.macho'
+          # Copy root-policies.bin and hardware.dtb if present
+          for name in ('root-policies.bin', 'hardware.dtb'):
+              hits = list(saved.rglob(name))
+              if hits:
+                  (out_dir / name).write_bytes(hits[0].read_bytes())
+                  print(f'Copied {name}: {hits[0].stat().st_size} B')
+
+          cmd = [
+              sys.executable, 'device/kits/XnuPrelink/emit_prelink.py',
+              '--kernel', str(kernel),
+              '--prelinked', str(kc),
+              f'--slide={spec.get("slide", "0")}',
+          ]
+          for root in spec.get('roots', []):
+              cmd += ['--root', root]
+          if spec.get('early_security_init'):
+              cmd += ['--early-security-init', spec['early_security_init']]
+          cmd += [
+              '--fileset-reference', 'device/kits/XnuPrelink/fixtures/reference-names-25F84-kernel.release.t8142.json.gz',
+              '--allow-missing',
+              '--output', str(output),
+          ]
+          print('Running:', ' '.join(cmd))
+          subprocess.run(cmd, check=True)
+          print('PRELINK SUCCESS!')
+          print(json.dumps(json.loads(output.with_suffix('.json').read_text())['statistics'], indent=2))
+          PY
+          ls -lh out/
+
+      - name: Compress kernel.macho.lzma & upload prelinked artifact
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import lzma, struct
+          from pathlib import Path
+          k = Path('out/kernel.macho')
+          if k.is_file():
+              raw = k.read_bytes()
+              blob = bytearray(lzma.compress(raw, format=lzma.FORMAT_ALONE, preset=6))
+              blob[5:13] = struct.pack('<Q', len(raw))
+              out = Path('out/kernel.macho.lzma')
+              out.write_bytes(bytes(blob))
+              print(f'Compressed {len(raw)} -> {len(blob)} bytes')
+          PY
+          ls -lh out/ || true
+
+      - name: Upload prelinked kernel artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: prelinked-macos-27.3-uke
+          retention-days: 7
+          if-no-files-found: ignore
+          path: |
+            out/kernel.macho.lzma
+            out/kernel.json
+            out/root-policies.bin
+            out/hardware.dtb

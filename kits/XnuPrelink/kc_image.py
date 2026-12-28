@@ -136,10 +136,16 @@ class Image:
         """Return (rebases, weak_bind_sites) from LC_DYLD_CHAINED_FIXUPS.
 
         In static arm64e.kernel links, Xcode's ld64 encodes unresolved optional
-        __attribute__((weak_import)) references as weak chained binds. Callers
-        check them against NULL, so they are zeroed during relocation rather
-        than turned into rebases; non-weak imports are still refused.
+        __attribute__((weak_import)) references as chained binds. Only weak
+        imports and the four explicitly NULL-guarded optional Gunyah CDSP/CMA
+        hooks in UkeGunyahProbe.cpp are zeroed to NULL; all other imports fail.
         """
+        optional_null_binds = frozenset({
+            '_uke_cdsp_service_publish',
+            '_uke_gunyah_cma_alloc_contig',
+            '_uke_gunyah_cma_free_contig',
+            '_uke_gunyah_cma_info',
+        })
         found = self.command(LC_DYLD_CHAINED_FIXUPS)
         if not found:
             return {}, set()
@@ -147,10 +153,10 @@ class Image:
         _, starts_offset, _, _, imports_count, _, _ = struct.unpack_from('<7I', self.data, dataoff)
         imports = self._read_chained_imports(dataoff) if imports_count else []
         if imports:
-            strong = [name for name, weak in imports if not weak]
-            if strong:
-                raise ValueError(f'Non-weak chained fixup imports are not supported: {strong[:16]}')
-            print(f'kc_image: {len(imports)} unresolved weak_import bind(s) will resolve to NULL: '
+            disallowed = [name for name, weak in imports if not weak and name not in optional_null_binds]
+            if disallowed:
+                raise ValueError(f'Non-weak chained fixup imports are not supported: {disallowed[:16]}')
+            print(f'kc_image: {len(imports)} optional null-bind import(s) will resolve to NULL: '
                   + ', '.join(name for name, _ in imports[:24])
                   + (' ...' if len(imports) > 24 else ''))
         table = dataoff + starts_offset
@@ -184,8 +190,11 @@ class Image:
                         step = (value >> 51) & 0x7ff
                         if (value >> 62) & 1:
                             ordinal = value & 0xffff
-                            if ordinal >= len(imports) or not imports[ordinal][1]:
-                                raise ValueError(f'Chained bind ordinal {ordinal} at {site:#x} is not a weak import')
+                            if ordinal >= len(imports):
+                                raise ValueError(f'Chained bind ordinal {ordinal} at {site:#x} out of range')
+                            name, weak = imports[ordinal]
+                            if not weak and name not in optional_null_binds:
+                                raise ValueError(f'Chained bind {name} at {site:#x} is not an allowed weak import')
                             weak_binds.add(site)
                         else:
                             offset = value & 0xffffffff if auth else (value & 0x7ffffffffff) | ((value >> 43) & 0xff) << 56
