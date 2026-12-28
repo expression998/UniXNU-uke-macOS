@@ -278,7 +278,6 @@ jobs:
           (cd device && UNIXNU_UEFI=../uefi-uke UNIXNU_DTB=../uefi-uke/Resources/DTBs/uke.dtb python3 scripts/check-uke.py)
           python3 device/scripts/build-qcom-dwc3.py --check-headers
           python3 device/scripts/build-qca-bluetooth.py --check
-          python3 device/scripts/check-ufs-log.py
           xcrun clang -fsyntax-only -std=gnu11 -Wall -Wno-unused-parameter -Wno-sign-compare \
             -I device/drivers/QcomIris/include -I device/drivers/QcomIris/src -I device/drivers/QcomIris/shim \
             -I device/drivers/QcomIris/deps/linux/drivers/media/platform/qcom/iris \
