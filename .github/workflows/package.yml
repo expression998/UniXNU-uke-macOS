@@ -279,6 +279,11 @@ jobs:
           python3 device/scripts/build-qcom-dwc3.py --check-headers
           python3 device/scripts/build-qca-bluetooth.py --check
           xcrun clang -fsyntax-only -std=gnu11 -Wall -Wno-unused-parameter -Wno-sign-compare \
+            -I device/drivers/QcaBluetooth/include -I device/drivers/QcaBluetooth/src \
+            -I device/drivers/QcaBluetooth/shim -I device/drivers/QcaBluetooth/out/linux \
+            device/drivers/QcaBluetooth/src/qbt_core.c device/drivers/QcaBluetooth/src/qbt_linux.c \
+            device/drivers/QcaBluetooth/src/qbt_geni.c device/drivers/QcaBluetooth/out/linux/btqca.c
+          xcrun clang -fsyntax-only -std=gnu11 -Wall -Wno-unused-parameter -Wno-sign-compare \
             -I device/drivers/QcomIris/include -I device/drivers/QcomIris/src -I device/drivers/QcomIris/shim \
             -I device/drivers/QcomIris/deps/linux/drivers/media/platform/qcom/iris \
             -I ArmSmmu4K device/drivers/QcomIris/src/*.c
@@ -296,32 +301,19 @@ jobs:
           PY
           dtc -I dts -O dtb -i UniXNU-sm7675-common/dts -o /tmp/preflight-hardware.dtb device/dts/uke.dts
           python3 - <<'PY'
-          import sys, tomllib
+          import sys, tempfile, tomllib
           from pathlib import Path
           sys.path.insert(0, 'UniXNU/scripts')
           from unixnu.devicetree import generate
+          from unixnu import bootimg
           board = tomllib.loads(Path('device/board.toml').read_text())
           adt = generate('/tmp/preflight-hardware.dtb', board, unique_chip_id='00C0FFEE', data=True, root_policies=True)
-          print(f'Preflight ADT generated cleanly: {len(adt)} bytes')
+          with tempfile.TemporaryDirectory() as tmp:
+              shim = bootimg.compile_shim(Path('uefi-uke'), 0xA7100000, 0x500000, True, Path(tmp))
+              patched = bootimg.patch_dtb(Path('uefi-uke/Resources/DTBs/uke.dtb').read_bytes(), board.get('bootimg', {}).get('dtb_node', []), Path(tmp))
+          print(f'Preflight ADT ({len(adt)} B), BootShim ({len(shim)} B), patched uke.dtb ({len(patched)} B) OK')
           PY
           rm -f /tmp/preflight-hardware.dtb
-
-      - name: Preflight build UniXNU package + uefi-uke firmware (fast-fail before XNU)
-        working-directory: device
-        env:
-          UNIXNU_DEVICE: ${{ github.workspace }}/device
-          UNIXNU_DTB: ${{ github.workspace }}/uefi-uke/Resources/DTBs/uke.dtb
-          GITHUB_TOKEN: ${{ github.token }}
-          OS_PROFILE: ${{ inputs.os }}
-        run: |
-          set -euo pipefail
-          DEFCONFIG="uke-macos_defconfig"
-          [ "$OS_PROFILE" = "macos-27.3-26C5035r" ] && DEFCONFIG="uke_defconfig"
-          python3 ../UniXNU/unixnu defconfig -D . --os "$OS_PROFILE" \
-            --local-module sm7675=../UniXNU-sm7675-common --local-module kit:ArmSmmu4K=../ArmSmmu4K "$DEFCONFIG"
-          python3 ../UniXNU/unixnu build package firmware -D . --os "$OS_PROFILE" --uefi ../uefi-uke \
-            --local-module sm7675=../UniXNU-sm7675-common --local-module kit:ArmSmmu4K=../ArmSmmu4K
-          ls -lh ../uefi-uke/Build/ukePkg/DEBUG_CLANGPDB/FV/SILICIUM_UEFI.fd
 
       - name: package
         working-directory: device
