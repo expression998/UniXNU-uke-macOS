@@ -342,6 +342,18 @@ jobs:
           OS_PROFILE: ${{ inputs.os }}
         run: scripts/package.sh --os "$OS_PROFILE" --uefi ../uefi-uke --local-module sm7675=../UniXNU-sm7675-common --local-module kit:ArmSmmu4K=../ArmSmmu4K --data-ramdisk ../data-seed/data.dbr
 
+      - name: Upload built native XNU kernel (saves 30m rebuild if prelink/pack needs tweaking)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-xnu-kernel-${{ github.run_number }}
+          retention-days: 3
+          if-no-files-found: ignore
+          path: |
+            UniXNU/out/uke/*/*/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped.noctf
+            UniXNU/out/uke/*/*/tree/build/sheng-source-storage/root-policies.bin
+            UniXNU/out/uke/*/*/device-tree/hardware.dtb
+
       - name: images
         uses: actions/upload-artifact@v4
         with:

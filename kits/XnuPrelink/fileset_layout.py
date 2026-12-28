@@ -269,7 +269,7 @@ def relocate_native(data, layout):
     """Apply exact linker records, retaining PAC metadata for the root chain writer."""
     from kc_image import signed
     native, base = layout.native, layout.cache.base
-    fixups = native.fixups()
+    fixups, weak_binds = native._walk_fixups()
     pointers, counts, written = {}, Counter(), set()
     for kind, si, so, ti, to in split_references(native):
         source = layout.section_address(si, so)
@@ -282,6 +282,10 @@ def relocate_native(data, layout):
         if source in written:
             raise ValueError(f'Duplicate split-segment site {source:#x}')
         written.add(source)
+        if source in weak_binds:
+            data[at:at + 8] = b'\x00' * 8
+            counts['weak_binds_zeroed'] += 1
+            continue
         if kind in (2, 13):
             if source not in fixups or fixups[source][0] != target:
                 raise ValueError(f'Split-segment pointer disagrees with fixup at {source:#x}')
@@ -335,4 +339,10 @@ def relocate_native(data, layout):
         if new_site not in pointers:
             pointers[new_site] = (layout.translate(pointer[0]),) + pointer[1:]
             counts['pointers_without_split_record'] += 1
+    for site in weak_binds:
+        if site not in written:
+            new_site = layout.translate(site)
+            at = new_site - base
+            data[at:at + 8] = b'\x00' * 8
+            counts['weak_binds_zeroed'] += 1
     return pointers, counts

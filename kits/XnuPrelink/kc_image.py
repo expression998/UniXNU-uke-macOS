@@ -110,18 +110,53 @@ class Image:
             starts.append(address)
         return starts
 
-    def fixups(self):
-        """Chained fixups: site va -> (target va, auth, key, diversity, address diversity)."""
+    def _read_chained_imports(self, dataoff):
+        """Parse LC_DYLD_CHAINED_FIXUPS imports table -> [(name, weak_import)]."""
+        _, _, imports_offset, symbols_offset, imports_count, imports_format, _ = struct.unpack_from('<7I', self.data, dataoff)
+        result = []
+        base = dataoff + imports_offset
+        sym_base = dataoff + symbols_offset
+        for i in range(imports_count):
+            if imports_format == 1:
+                word, = struct.unpack_from('<I', self.data, base + i * 4)
+                weak, name_off = bool((word >> 8) & 1), word >> 9
+            elif imports_format == 2:
+                word, = struct.unpack_from('<I', self.data, base + i * 8)
+                weak, name_off = bool((word >> 8) & 1), word >> 9
+            elif imports_format == 3:
+                word, = struct.unpack_from('<Q', self.data, base + i * 16)
+                weak, name_off = bool((word >> 16) & 1), word >> 32
+            else:
+                raise ValueError(f'Unsupported chained fixup imports format {imports_format}')
+            end = self.data.index(b'\0', sym_base + name_off)
+            result.append((self.data[sym_base + name_off:end].decode('latin-1'), weak))
+        return result
+
+    def _walk_fixups(self):
+        """Return (rebases, weak_bind_sites) from LC_DYLD_CHAINED_FIXUPS.
+
+        In static arm64e.kernel links, Xcode's ld64 encodes unresolved optional
+        __attribute__((weak_import)) references as weak chained binds. Callers
+        check them against NULL, so they are zeroed during relocation rather
+        than turned into rebases; non-weak imports are still refused.
+        """
         found = self.command(LC_DYLD_CHAINED_FIXUPS)
         if not found:
-            return {}
+            return {}, set()
         dataoff, _ = struct.unpack_from('<II', self.data, found[0] + 8)
-        _, starts_offset, _, _, imports, _, _ = struct.unpack_from('<7I', self.data, dataoff)
+        _, starts_offset, _, _, imports_count, _, _ = struct.unpack_from('<7I', self.data, dataoff)
+        imports = self._read_chained_imports(dataoff) if imports_count else []
         if imports:
-            raise ValueError('Chained fixup imports are not supported')
+            strong = [name for name, weak in imports if not weak]
+            if strong:
+                raise ValueError(f'Non-weak chained fixup imports are not supported: {strong[:16]}')
+            print(f'kc_image: {len(imports)} unresolved weak_import bind(s) will resolve to NULL: '
+                  + ', '.join(name for name, _ in imports[:24])
+                  + (' ...' if len(imports) > 24 else ''))
         table = dataoff + starts_offset
         count, = struct.unpack_from('<I', self.data, table)
         result = {}
+        weak_binds = set()
         for index in range(count):
             relative, = struct.unpack_from('<I', self.data, table + 4 + 4 * index)
             if not relative:
@@ -143,17 +178,34 @@ class Image:
                         if (value >> 30) & 3:
                             raise ValueError('Only cache level 0 is supported')
                         target, step = self.base + (value & 0x3fffffff), (value >> 51) & 0xfff
+                        result[site] = (target, auth, (value >> 49) & 3 if auth else None,
+                                        (value >> 32) & 0xffff if auth else None, (value >> 48) & 1 if auth else None)
                     else:
+                        step = (value >> 51) & 0x7ff
                         if (value >> 62) & 1:
-                            raise ValueError('Chained binds are not supported')
-                        offset = value & 0xffffffff if auth else (value & 0x7ffffffffff) | ((value >> 43) & 0xff) << 56
-                        target, step = self.base + offset, (value >> 51) & 0x7ff
-                    result[site] = (target, auth, (value >> 49) & 3 if auth else None,
-                                    (value >> 32) & 0xffff if auth else None, (value >> 48) & 1 if auth else None)
+                            ordinal = value & 0xffff
+                            if ordinal >= len(imports) or not imports[ordinal][1]:
+                                raise ValueError(f'Chained bind ordinal {ordinal} at {site:#x} is not a weak import')
+                            weak_binds.add(site)
+                        else:
+                            offset = value & 0xffffffff if auth else (value & 0x7ffffffffff) | ((value >> 43) & 0xff) << 56
+                            target = self.base + offset
+                            result[site] = (target, auth, (value >> 49) & 3 if auth else None,
+                                            (value >> 32) & 0xffff if auth else None, (value >> 48) & 1 if auth else None)
                     if not step:
                         break
                     site += step * 4
-        return result
+        return result, weak_binds
+
+    def fixups(self):
+        """Chained fixups: site va -> (target va, auth, key, diversity, address diversity)."""
+        rebases, _ = self._walk_fixups()
+        return rebases
+
+    def weak_binds(self):
+        """Addresses of unresolved weak_import chained-bind slots (must be zeroed to NULL)."""
+        _, weak = self._walk_fixups()
+        return weak
 
 
 def signed(value, bits):
