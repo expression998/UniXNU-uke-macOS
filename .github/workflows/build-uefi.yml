@@ -148,6 +148,7 @@ jobs:
               assert b'FVLCK' not in b, f'FVLCK still present in {p}!'
           PY
           python3 ../UniXNU/unixnu bootimg -D . --os "$OS_PROFILE" --uefi ../uefi-uke \
+            --local-module sm7675=../UniXNU-sm7675-common --local-module kit:ArmSmmu4K=../ArmSmmu4K \
             --fd "$FD" --dtb ../uefi-uke/Resources/DTBs/uke.dtb --ramdisk none \
             -o ../boot_a_empty.img
           ls -lh ../boot_a_empty.img
