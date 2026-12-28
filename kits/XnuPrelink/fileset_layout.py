@@ -269,7 +269,10 @@ def relocate_native(data, layout):
     """Apply exact linker records, retaining PAC metadata for the root chain writer."""
     from kc_image import signed
     native, base = layout.native, layout.cache.base
-    fixups, weak_binds = native._walk_fixups()
+    if hasattr(native, '_walk_fixups'):
+        fixups, weak_binds = native._walk_fixups()
+    else:
+        fixups, weak_binds = native.fixups(), set()
     pointers, counts, written = {}, Counter(), set()
     for kind, si, so, ti, to in split_references(native):
         source = layout.section_address(si, so)
