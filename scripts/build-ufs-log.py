@@ -137,18 +137,24 @@ def find_record(candidates, what):
                      f'*.o.json / *.cpo.json under {RECORDS}')
 
 
-def rewrite(record, source, obj, extra):
+def rewrite(record, source, obj, extra, language=None):
     """The record's own command line with our source, our -o, and the flags the port needs."""
     arguments, command, index = record['arguments'], [], 0
     while index < len(arguments):
         value = arguments[index]
         if value == record['file']:
+            if language:
+                command += language
             command.append(str(source))
+        elif value == '-x':
+            index += 1
         elif value in ('-o', '-MF', '-MT', '-MJ'):
             if value == '-o':
                 command += ['-o', str(obj)]
             index += 1
-        elif value == '-Xclang' and arguments[index + 1].startswith('-W'):
+        elif value in ('-flto', '-emit-llvm', '-fembed-bitcode', '-fembed-bitcode-marker') or value.startswith(('-flto=', '-fembed-bitcode')):
+            pass
+        elif value == '-Xclang' and index + 1 < len(arguments) and arguments[index + 1].startswith('-W'):
             index += 1
         elif not value.startswith('-W'):
             command.append(value)
@@ -156,9 +162,9 @@ def rewrite(record, source, obj, extra):
     return command + extra
 
 
-def compile_unit(source, record_name, obj, extra):
+def compile_unit(source, record_name, obj, extra, language=None):
     record = load_record(record_name)
-    command = rewrite(record, source, obj, extra)
+    command = rewrite(record, source, obj, extra, language=language)
     result = subprocess.run(command, cwd=record['directory'], stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, text=True, timeout=300)
     (OUT / (obj.stem + '-compile-command.json')).write_text(json.dumps(command, indent=2) + '\n')
@@ -229,12 +235,9 @@ def main():
         if not source.is_file():
             source = ROOT / 'package' / name
         record_name, note = find_record(candidates, Path(name).suffix.lstrip('.'))
-        # A record from the wrong language still supplies the right global flags; -x c++ says so.
-        if language and not record_name in candidates[:1]:
-            extra = extra + language
-            note += f' (forced {language[1]})' if not note else note
+        lang_flag = language if language else ['-x', 'c']
         obj = OUT / (Path(name).stem + '.o')
-        source_sha, object_sha = compile_unit(source, record_name, obj, extra)
+        source_sha, object_sha = compile_unit(source, record_name, obj, extra, language=lang_flag)
         report[name] = {'source_sha256': source_sha, 'object_sha256': object_sha,
                         'record': record_name, 'record_note': note}
         if note:

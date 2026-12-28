@@ -97,12 +97,19 @@ def compile_unit(source, record, obj, extra, language):
         if arg in ('-MMD', '-MD', '-MP', '-flto', '-emit-llvm', '-fembed-bitcode', '-fembed-bitcode-marker') or arg.startswith(('-flto=', '-fembed-bitcode')):
             i += 1
             continue
+        if arg == '-Xclang' and i + 1 < len(args) and args[i + 1].startswith('-W'):
+            i += 2
+            continue
+        if arg.startswith('-W'):
+            i += 1
+            continue
         if arg == record.get('file') or (not arg.startswith('-') and (arg.endswith('.c') or arg.endswith('.cpp') or arg.endswith('.s') or arg.endswith('.S'))):
             i += 1
             continue
         out.append(arg)
         i += 1
-    out += ['-x', language, '-c', str(source), '-o', str(obj), *extra]
+    out += ['-Wall', '-Wextra', '-Wno-unused-parameter', '-Wno-unused-function',
+            '-Wno-sign-compare', '-Wno-deprecated-declarations', '-x', language, '-c', str(source), '-o', str(obj), *extra]
     (obj.with_suffix('.command.json')).write_text(json.dumps(out, indent=2) + '\n')
     result = subprocess.run(out, cwd=record['directory'], text=True, capture_output=True)
     (obj.with_suffix('.log')).write_text(result.stdout + result.stderr)
@@ -167,6 +174,7 @@ def main():
         '-I', str(component / 'src'),
         '-I', str(component / 'shim'),
         '-I', str(component / 'out/linux'),
+        '-I', str(ROOT / 'kits/ArmSmmu4K'),
         '-I', str(kits),
     ]
     objects = []

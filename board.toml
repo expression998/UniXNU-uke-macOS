@@ -327,9 +327,8 @@ archives = [
   # The CDC-ACM log console over DWC3 (package/uke_usb.c, ported from the sirius port). Its object
   # joins libUkeLastLog.a, so this must come after build-boot-log.py.
   "build-uke-usb.py",
-  # libQcomXnuUsbDebug.a (package/qcom-usb-debug), built against this tree's own compile records with
-  # soc/Uke.h. The kernel links it when CONFIG_XNU_QCOM_USB_DEBUG is on, which it now is.
-  "build-qcom-usb-debug.py",
+  # Disabled while CONFIG_XNU_QCOM_USB_DEBUG=n (drivers/QcomDwc3 owns DWC3 and libQcomXnuUsbDebug.a is not linked).
+  # "build-qcom-usb-debug.py",
   # libQcomDwc3.a (drivers/QcomDwc3 + package/UsbProbe.cpp): the official route. The script generates the
   # two base classes from scripts/usb-{xdci,xhci}-26C5035r.json, compiles the driver against them, reads the
   # compiled vtables back entry by entry to prove each one authenticates with the original slot's
@@ -344,23 +343,13 @@ archives = [
   # (matching upstream sheng). configs/uke-macos_defconfig force-loads libQcaBluetooth.a; `bluetooth=1`
   # enables the worker thread at boot.
   "build-qca-bluetooth.py",
-  # libUkeUfsLog.a (package/UfsLog.cpp + package/UfsLogKernel.c): the freestanding UFS transport that
-  # gives UkeLastLog.c's userdata half its native_ufs_log_* symbols without CONFIG_XNU_NATIVE_UFS.
-  # configs/uke-macos_defconfig force-loads it through CONFIG_XNU_EXTRA_LD_ARCHIVES, so a configuration
-  # with CONFIG_XNU_LOG_USERDATA=y links it and one without builds it and links nothing.
-  "build-ufs-log.py",
-  # The comparison kernel the fileset prelink reads, last, as upstream's 26/27 archives do:
-  #   "The 27 kernel archives end with build-fileset-release-reference.py --tree ., the comparison
-  #    kernel the prelink step reads." (docs/devices/sheng.md)
-  # It asserts the four archives above it (corecrypto both flavours, ArmDTPlatform, ArmCpu, libpthread),
-  # so the position matters. It runs only for a configuration with CONFIG_XNU_BUILD_ARCHIVES=y; the
-  # workflow builds it explicitly for uke-nodisplay_defconfig, which has no archives.
-  # --lto (round-b2): the native kernel is LTO now and the matcher's `pac-checked-shape` anchors went
-  # 113 -> 1,059 while `reference-order` stayed flat at ~4,39x -- because this comparison kernel was
-  # still the non-LTO snapshot. Its earlier --lto attempt died before linking and the reason was
-  # invisible; the builder now prints it and the artifact carries fileset-reference/*.log, so retry
-  # with the diagnostics in place (docs/11 §38).
-  "build-fileset-release-reference.py --tree . --lto",
+  # Disabled while CONFIG_XNU_SOURCE_STORAGE=y (NativeUfs.cpp defines native_ufs_log_* strongly and libUkeUfsLog.a is not linked).
+  # "build-ufs-log.py",
+  # Disabled for macos-27.3-uke: profiles/os/macos-27.3-uke/profile.toml passes the prebuilt
+  # --fileset-reference kits/XnuPrelink/fixtures/reference-names-25F84-kernel.release.t8142.json.gz
+  # directly to emit_prelink.py (and mac17j keeps full symbols), so compiling a second RELEASE
+  # comparison kernel here is unused and costs ~25 min.
+  # "build-fileset-release-reference.py --tree . --lto",
 ]
 
 # Adreno 732 (uke) board values for the native GPU driver. The driver carries
@@ -568,6 +557,7 @@ DEVICE_MODEL = "uke"
 MEMORY_PROTECTION = "TRUE"
 SHIP_MODE = "FALSE"
 BUILDID_STRING = "uke-research"
+UKE_VENDOR_BUTTONS = "0"
 
 # The ramdisk of the boot image: a FAT volume with the UniXNU config, the kernel, its device tree and
 # the optional trust cache and Data seed. The loader (DarwinBoot) is part of the firmware volume.
