@@ -83,6 +83,14 @@ jobs:
           ref: e5c8d35c32381613e72d37b5dfdc3d65c923b39e
           path: UniXNU-sm7675-common
 
+      # ArmSmmu4K with ArmSmmu4KDevice (MAIR index 2 Device-nGnRnE) required by QcomIris IrisMmu.c.
+      - name: Check out ArmSmmu4K (with Device MMIO support)
+        uses: actions/checkout@v4
+        with:
+          repository: Allenwdk/ArmSmmu4K
+          ref: e02c5e23cc468d6cd8492ef5079220a80c3a0dbd
+          path: ArmSmmu4K
+
       # The device firmware: board.toml [firmware] names Platforms/Xiaomi/ukePkg/uke.dsc and
       # Resources/Configs/uke.toml of this checkout, and the boot image step takes it as --uefi.
       # Omit submodules: recursive here — firmware.py shallow-inits only the 4 submodules board.toml
@@ -200,6 +208,7 @@ jobs:
           ok=1
           for path in ../UniXNU/unixnu ../UniXNU/scripts/unixnu/cli.py \
                       ../UniXNU-sm7675-common/soc.toml \
+                      ../ArmSmmu4K/ArmSmmu4K.h \
                       ../uefi-uke/Resources/Configs/uke.toml \
                       ../uefi-uke/Platforms/Xiaomi/ukePkg/uke.dsc \
                       ../uefi-uke/Resources/Scripts/mkbootimg.py \
@@ -248,6 +257,10 @@ jobs:
           (cd device && UNIXNU_UEFI=../uefi-uke UNIXNU_DTB=../uefi-uke/Resources/DTBs/uke.dtb python3 scripts/check-uke.py)
           python3 device/scripts/build-qcom-dwc3.py --check-headers
           python3 device/scripts/build-qca-bluetooth.py --check
+          xcrun clang -fsyntax-only -std=gnu11 -Wall -Wno-unused-parameter -Wno-sign-compare \
+            -I device/drivers/QcomIris/include -I device/drivers/QcomIris/src -I device/drivers/QcomIris/shim \
+            -I device/drivers/QcomIris/deps/linux/drivers/media/platform/qcom/iris \
+            -I ArmSmmu4K device/drivers/QcomIris/src/*.c
           python3 - <<'PY'
           import importlib.util
           from pathlib import Path
@@ -280,7 +293,7 @@ jobs:
           UNIXNU_UNIQUE_CHIP_ID: ${{ env.RESOLVED_CHIP_SEED }}
           GITHUB_TOKEN: ${{ github.token }}
           OS_PROFILE: ${{ inputs.os }}
-        run: scripts/package.sh --os "$OS_PROFILE" --uefi ../uefi-uke --local-module sm7675=../UniXNU-sm7675-common --data-ramdisk ../data-seed/data.dbr
+        run: scripts/package.sh --os "$OS_PROFILE" --uefi ../uefi-uke --local-module sm7675=../UniXNU-sm7675-common --local-module kit:ArmSmmu4K=../ArmSmmu4K --data-ramdisk ../data-seed/data.dbr
 
       - name: images
         uses: actions/upload-artifact@v4
